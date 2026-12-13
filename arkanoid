@@ -1,0 +1,208 @@
+import tkinter as tk
+import random
+
+class Breakout:
+    def __init__(self, root):
+        self.root = root
+        self.root.title("Арканоид")
+        self.root.resizable(False, False)
+        
+        self.W, self.H = 800, 600
+        self.canvas = tk.Canvas(root, width=self.W, height=self.H, bg='#0f0f1e')
+        self.canvas.pack()
+        
+        self.root.bind('<KeyPress>', lambda e: self.keys.add(e.keysym))
+        self.root.bind('<KeyRelease>', lambda e: self.keys.discard(e.keysym))
+        self.root.bind('<space>', lambda e: self.restart() if self.game_over else None)
+        
+        self.keys = set()
+        self.restart()
+        self.game_loop()
+    
+    def restart(self):
+        self.canvas.delete("all")
+        self.game_over = False
+        self.game_won = False
+        self.score = 0
+        self.lives = 3
+        
+        # Платформа
+        self.paddle_w = 110
+        self.paddle_h = 14
+        self.paddle_x = self.W / 2 - self.paddle_w / 2
+        self.paddle_y = self.H - 40
+        self.paddle_speed = 8
+        self.paddle = self.canvas.create_rectangle(
+            self.paddle_x, self.paddle_y,
+            self.paddle_x + self.paddle_w, self.paddle_y + self.paddle_h,
+            fill='#00d9ff', outline='#00fff2', width=2
+        )
+        
+        # Мяч
+        self.ball_r = 8
+        self.reset_ball()
+        
+        # Блоки
+        self.bricks = []
+        self.create_bricks()
+        
+        self.draw_hud()
+    
+    def reset_ball(self):
+        if hasattr(self, 'ball') and self.ball:
+            self.canvas.delete(self.ball)
+        self.ball_x = self.W / 2
+        self.ball_y = self.H / 2
+        angle = random.uniform(-0.6, 0.6)
+        speed = 5
+        self.ball_dx = speed * (1 if random.random() > 0.5 else -1)
+        self.ball_dy = -speed
+        self.ball = self.canvas.create_oval(
+            self.ball_x - self.ball_r, self.ball_y - self.ball_r,
+            self.ball_x + self.ball_r, self.ball_y + self.ball_r,
+            fill='#ffd93d', outline='white', width=1
+        )
+    
+    def create_bricks(self):
+        self.bricks.clear()
+        rows = 6
+        cols = 12
+        bw = 60
+        bh = 22
+        gap = 4
+        offset_x = (self.W - (cols * (bw + gap) - gap)) / 2
+        offset_y = 60
+        colors = ['#ff4757', '#ff6348', '#ffa502', '#ffd93d', '#2ed573', '#1e90ff']
+        
+        for r in range(rows):
+            for c in range(cols):
+                x1 = offset_x + c * (bw + gap)
+                y1 = offset_y + r * (bh + gap)
+                brick = self.canvas.create_rectangle(
+                    x1, y1, x1 + bw, y1 + bh,
+                    fill=colors[r % len(colors)], outline='#1a1a2e', width=2
+                )
+                self.bricks.append(brick)
+    
+    def draw_hud(self):
+        self.canvas.delete('hud')
+        self.canvas.create_text(80, 25, text=f"Счет: {self.score}",
+                                fill='white', font=('Arial', 16, 'bold'), tags='hud')
+        self.canvas.create_text(self.W - 80, 25, text=f"Жизни: {'❤' * self.lives}",
+                                fill='#ff4757', font=('Arial', 16, 'bold'), tags='hud')
+    
+    def move_paddle(self):
+        dx = 0
+        if 'Left' in self.keys or 'a' in self.keys:
+            dx = -self.paddle_speed
+        if 'Right' in self.keys or 'd' in self.keys:
+            dx = self.paddle_speed
+        
+        new_x = self.paddle_x + dx
+        if 0 <= new_x <= self.W - self.paddle_w:
+            self.paddle_x = new_x
+            self.canvas.coords(
+                self.paddle,
+                self.paddle_x, self.paddle_y,
+                self.paddle_x + self.paddle_w, self.paddle_y + self.paddle_h
+            )
+    
+    def move_ball(self):
+        self.ball_x += self.ball_dx
+        self.ball_y += self.ball_dy
+        
+        # Стены
+        if self.ball_x - self.ball_r <= 0 or self.ball_x + self.ball_r >= self.W:
+            self.ball_dx *= -1
+        if self.ball_y - self.ball_r <= 0:
+            self.ball_dy *= -1
+        
+        # Падение вниз
+        if self.ball_y + self.ball_r >= self.H:
+            self.lives -= 1
+            self.draw_hud()
+            if self.lives <= 0:
+                self.end_game(False)
+                return
+            self.reset_ball()
+            return
+        
+        # Платформа
+        if (self.ball_y + self.ball_r >= self.paddle_y and
+            self.ball_y - self.ball_r <= self.paddle_y + self.paddle_h and
+            self.paddle_x <= self.ball_x <= self.paddle_x + self.paddle_w):
+            if self.ball_dy > 0:
+                # Угол отскока зависит от точки попадания
+                hit_pos = (self.ball_x - self.paddle_x) / self.paddle_w
+                angle = (hit_pos - 0.5) * 2  # от -1 до 1
+                speed = (self.ball_dx**2 + self.ball_dy**2) ** 0.5
+                self.ball_dx = speed * angle
+                self.ball_dy = -abs(speed * (1 - abs(angle) * 0.5))
+                self.ball_y = self.paddle_y - self.ball_r
+        
+        self.canvas.coords(
+            self.ball,
+            self.ball_x - self.ball_r, self.ball_y - self.ball_r,
+            self.ball_x + self.ball_r, self.ball_y + self.ball_r
+        )
+    
+    def check_bricks(self):
+        for brick in self.bricks[:]:
+            b = self.canvas.coords(brick)
+            if not b:
+                continue
+            if (self.ball_x + self.ball_r > b[0] and self.ball_x - self.ball_r < b[2] and
+                self.ball_y + self.ball_r > b[1] and self.ball_y - self.ball_r < b[3]):
+                
+                # Определяем сторону для отскока
+                overlap_left = self.ball_x + self.ball_r - b[0]
+                overlap_right = b[2] - (self.ball_x - self.ball_r)
+                overlap_top = self.ball_y + self.ball_r - b[1]
+                overlap_bottom = b[3] - (self.ball_y - self.ball_r)
+                min_overlap = min(overlap_left, overlap_right, overlap_top, overlap_bottom)
+                
+                if min_overlap in (overlap_left, overlap_right):
+                    self.ball_dx *= -1
+                else:
+                    self.ball_dy *= -1
+                
+                self.canvas.delete(brick)
+                self.bricks.remove(brick)
+                self.score += 10
+                self.draw_hud()
+                break
+        
+        if not self.bricks:
+            self.end_game(True)
+    
+    def end_game(self, won):
+        self.game_over = True
+        self.game_won = won
+        self.canvas.delete('overlay')
+        if won:
+            text = "ПОБЕДА!"
+            color = '#2ed573'
+        else:
+            text = "ИГРА ОКОНЧЕНА"
+            color = '#ff4757'
+        
+        self.canvas.create_rectangle(0, 0, self.W, self.H, fill='#000000', stipple='gray50', tags='overlay')
+        self.canvas.create_text(self.W//2, self.H//2 - 40, text=text,
+                                fill=color, font=('Arial', 42, 'bold'), tags='overlay')
+        self.canvas.create_text(self.W//2, self.H//2 + 20, text=f"Счет: {self.score}",
+                                fill='white', font=('Arial', 22), tags='overlay')
+        self.canvas.create_text(self.W//2, self.H//2 + 70, text="Пробел — рестарт",
+                                fill='#ffd93d', font=('Arial', 16), tags='overlay')
+    
+    def game_loop(self):
+        if not self.game_over:
+            self.move_paddle()
+            self.move_ball()
+            self.check_bricks()
+        self.root.after(16, self.game_loop)
+
+
+if __name__ == "__main__":
+    root = tk.Tk()
+    game = Breakout(root)
+    root.mainloop()
